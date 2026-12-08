@@ -125,3 +125,14 @@ dialog h2{font-size:24px;letter-spacing:-.9px;margin-bottom:14px}
 .pocket-stat b{font-size:15px;font-weight:580;letter-spacing:-.3px}
 .pocket-diagram{width:63px;height:36px;flex-shrink:0}
 @media(min-width:1101px){.recommendation .card-head{min-height:62px}#recommendation{justify-content:space-between;gap:9px}.shot-tip,.play{margin-top:0}.shot-tip{padding:13px 14px;font-size:13px}.stats{padding:15px 0 20px;gap:21px}.stat{font-size:13px}.strength{padding:10px 0}.meter{height:8px}.target-card{min-height:85px}.play{min-height:41px}}
+.photo-actions,.capture-head{display:flex;align-items:center;gap:10px}
+.photo-actions button{white-space:nowrap}
+.capture-head{justify-content:space-between;margin-bottom:16px}
+.capture-head h2{margin:0}
+#capture-dialog{width:min(540px,calc(100% - 32px))}
+#capture-dialog video{display:block;width:100%;max-height:56svh;object-fit:contain;background:#101311;border-radius:8px}
+#capture-dialog p{margin-top:14px;color:var(--muted);line-height:1.55}
+.stage.tall-photo{aspect-ratio:1;min-height:min(64vh,90vw);max-height:72vh}
+.board-card:fullscreen .stage.tall-photo,.board-card.expanded .stage.tall-photo{min-height:0;max-height:none}
+@media(max-width:720px){.photo-actions .secondary{font-size:12px;min-height:41px}}
+@media(max-width:470px){.photo-actions{width:100%;gap:8px}.photo-actions button{flex:1;min-width:0;padding-inline:8px}.page-heading .photo-actions .primary{width:auto}.board-actions{gap:4px}}

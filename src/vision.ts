@@ -70,8 +70,8 @@ export class Detector {
       this.map[y*iw+x]=4*(Math.min(height-1,Math.max(0,Math.round(p.y*(height-1))))*width+Math.min(width-1,Math.max(0,Math.round(p.x*(width-1)))))
     }
   }
-  detect(video:HTMLVideoElement):Ball[]{
-    this.ctx.drawImage(video,0,0,this.scan.width,this.scan.height)
+  detect(photo:HTMLCanvasElement):Ball[]{
+    this.ctx.drawImage(photo,0,0,this.scan.width,this.scan.height)
     const frame=this.ctx.getImageData(0,0,this.scan.width,this.scan.height).data
     // Regional dominant colours tolerate uneven illumination across the cloth.
     const tilesX=12, tilesY=6, cloth:RGB[]=[]

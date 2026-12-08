@@ -1,4 +1,5 @@
 import './style.css'
+import {bindPhotoInputs,orientTable} from './photos'
 import {icon,brandMark} from './icons'
 import {firstLayout,randomLayout,getShots,ballLabel,pocketNames,distance} from './geometry'
 import type {Ball,Point,Shot} from './geometry'
@@ -15,10 +16,13 @@ document.querySelector('#app')!.innerHTML=`
 </div></header>
 <main class="shell">
 <section id="analysis">
-  <div class="page-heading"><div><h1>Анализ стола</h1><p>Визуализация траекторий и подбор оптимального удара.</p></div><button id="camera" class="primary">${icon('camera',19)}<span>Включить камеру</span></button></div>
+  <div class="page-heading"><div><h1>Анализ стола</h1><p>Выберите фото стола, чтобы рассчитать траекторию удара.</p></div>
+    <div class="photo-actions"><button id="take-photo" class="secondary">${icon('stillCamera',18)}Сделать снимок</button><button id="choose-photo" class="primary">${icon('photo',18)}Выбрать фото</button></div>
+    <input type="file" id="photo-file" accept="image/*" hidden>
+  </div>
   <div class="dashboard">
     <section class="card board-card" id="board-card" aria-label="Вид на стол">
-      <div class="card-head board-head"><h2>${icon('table',21)}Вид на стол</h2><div class="board-actions"><span id="mode" class="mode"><i></i>Деморежим</span><span class="divider"></span>${btn('expand','Развернуть стол','expand')}</div></div>
+      <div class="card-head board-head"><h2>${icon('table',21)}Вид на стол</h2><div class="board-actions"><span id="mode" class="mode"><i></i>Деморежим</span><button id="remove-photo" class="icon-btn" aria-label="Убрать фото" title="Убрать фото" hidden>${icon('x',16)}</button><span class="divider"></span>${btn('expand','Развернуть стол','expand')}</div></div>
       <div class="stage" id="stage"><i class="reg tl"></i><i class="reg tr"></i><i class="reg bl"></i><i class="reg br"></i><canvas id="board" aria-label="Схема бильярдного стола с шарами и линиями удара"></canvas><span class="view-label" id="view-label">${icon('layers',12)}<span>Вид сверху</span></span></div>
       <div id="calibration" class="calibration" hidden><span id="calibration-text" role="status"></span><button id="undo">Назад</button></div>
       <div class="legend"><span><i class="path-cue"></i>Путь битка</span><span><i class="path-target"></i>Путь шара</span><span><i class="contact"></i>Точка прицеливания</span></div>
@@ -31,15 +35,21 @@ document.querySelector('#app')!.innerHTML=`
 <section id="history" hidden><div class="page-heading"><div><h1>История ударов</h1><p>Просмотренные удары, сохранённые на этом устройстве.</p></div></div><div id="history-content"></div></section>
 <footer><span>${icon('shield',14)}Обработка на устройстве</span><span class="footer-brand">CuePilot<span class="footer-dot">/</span>Бильярдный ассистент</span></footer>
 </main>
+<dialog id="capture-dialog" aria-labelledby="capture-title">
+  <div class="capture-head"><h2 id="capture-title">Снимок стола</h2>${btn('cancel-capture','Закрыть камеру','x')}</div>
+  <video muted playsinline hidden></video><p role="status"></p>
+  <div class="dialog-actions"><button id="choose-instead" class="secondary">Выбрать фото</button><button id="shutter" class="primary" disabled>${icon('stillCamera',18)}Снять</button></div>
+</dialog>
 <dialog id="dialog"><div class="dialog-head"><span class="dialog-symbol" id="dialog-symbol"></span>${btn('close-dialog','Закрыть','x')}</div><h2 id="dialog-title"></h2><div class="dialog-body" id="dialog-body"></div><div id="dialog-actions" class="dialog-actions"></div></dialog>
 <div class="toast" id="toast" role="status" hidden></div>`
 
-const board=new Board(el<HTMLCanvasElement>('board')), video=document.createElement('video')
-video.muted=true;video.playsInline=true
-let balls=firstLayout(),selected:number|null=null,shot:Shot|undefined,source:'demo'|'camera'|'saved'='demo'
+const board = new Board(el<HTMLCanvasElement>('board'))
+let balls=firstLayout(),selected:number|null=null,shot:Shot|undefined,source:'demo'|'photo'|'saved'='demo'
 let lines=true,labels=true,animationStart:number|null=null,progress:number|null=null,raf=0
-let stream:MediaStream|null=null,detector:Detector|undefined,corners:Point[]=[],manualCue:Point|undefined,cuePicking=false,lastScan=0
-let connecting=false,cameraRequest=0,toastTimer=0,signature=''
+let photo: HTMLCanvasElement | undefined
+let project: ((p: Point) => Point) | undefined
+let corners: Point[] = []
+let cuePicking = false, toastTimer = 0
 type Saved={time:number;balls:Ball[];target:number}
 function readHistory():Saved[]{
   try{
@@ -59,26 +69,24 @@ function pocketDiagram(index:number){
   return `<svg class="pocket-diagram" aria-hidden="true" viewBox="0 0 72 40" fill="none"><rect x="6" y="5" width="58" height="30" rx="4" fill="#262e24" stroke="#626d5c"/><rect x="10" y="9" width="50" height="22" rx="2" stroke="#44513e"/>${marks}</svg>`
 }
 const sphere=(b:Ball,cls='')=>`<span class="sphere ${cls} ${b.id?'':'white-ball'}" aria-hidden="true" style="--ball:${b.color}">${b.id?'<i>'+b.id+'</i>':''}</span>`
-function draw(){board.frame({balls,shot,lines,labels,progress,video:stream?video:undefined,corners,project:detector?.project,selected})}
+function draw(){board.frame({balls,shot,lines,labels,progress,photo,corners,project,selected})}
 function calibrateText(){
   const names=['левый верхний','правый верхний','правый нижний','левый нижний']
-  const calibrating=!!stream && !detector
+  const calibrating=!!photo && !project
   el('calibration').hidden=!calibrating && !cuePicking
+  if (!calibrating && !cuePicking) return
   el('calibration-text').textContent=cuePicking?'Выберите биток на изображении стола.':`Калибровка ${corners.length+1}/4 · Нажмите на ${names[corners.length]} угол сукна.`
   el('undo').textContent=cuePicking?'Отмена':'Назад'
   el<HTMLButtonElement>('undo').disabled=!cuePicking && !corners.length
 }
 function update(){
   shot=getShots(balls,selected)[0]
-  const key=JSON.stringify([source,balls.map(b=>[b.id,b.color]),shot?.target.id,shot?.pocketIndex,Math.round(shot?.cut??0),shot?.power,selected,animationStart!==null,!!detector,cuePicking,connecting])
-  if(signature===key){draw();return}
-  signature=key
-  el('camera').innerHTML=icon(stream?'stop':'camera',19)+'<span>'+(stream?'Выключить камеру':connecting?'Подключение…':'Включить камеру')+'</span>'
-  el<HTMLButtonElement>('camera').disabled=connecting
-  el('mode').innerHTML='<i></i>'+(source==='camera'?'Камера':source==='saved'?'Из истории':'Деморежим')
-  el('mode').classList.toggle('live',!!stream)
-  el('view-label').innerHTML=icon('layers',12)+'<span>'+(stream && progress===null?'Камера':'Вид сверху')+'</span>'
-  el('shuffle').innerHTML=icon(stream?'scan':'shuffle',15)+'<span>'+(stream?'Калибровка':'Новая расстановка')+'</span>'
+  el('remove-photo').hidden = !photo
+  el('mode').innerHTML = '<i></i>' + (source === 'photo' ? 'Фото' : source === 'saved' ? 'Из истории' : 'Деморежим')
+  el('mode').classList.toggle('live', !!photo)
+  el('view-label').innerHTML = icon('layers',12) + '<span>' + (photo && progress === null ? 'Фото стола' : 'Вид сверху') + '</span>'
+  el('shuffle').innerHTML = icon(photo ? 'scan' : 'shuffle',15) + '<span>' + (photo ? 'Разметить заново' : 'Новая расстановка') + '</span>'
+  el('stage').classList.toggle('tall-photo', !!photo && photo.height > photo.width && progress === null)
   el('count').textContent=String(balls.length)
   el('ball-list').innerHTML=balls.length?balls.map(b=>`<button class="ball-chip ${(shot?.target.id??selected)===b.id?'selected':''}" data-ball="${b.id}" aria-label="${b.id?'Выбрать шар '+b.id:'Биток, включить автоматический выбор цели'}" aria-pressed="${(shot?.target.id??selected)===b.id}">${sphere(b)}<span>${ballLabel(b.id)}</span></button>`).join(''):'<p class="muted">Шары появятся после распознавания.</p>'
   const rec=el('recommendation')
@@ -90,42 +98,37 @@ function update(){
     <div class="shot-tip">${icon('bulb',17)}<span>Цельтесь в отмеченную точку за прицельным шаром.</span></div>
     <button id="play" class="play">${icon(animationStart!==null?'stop':'play',15)}${animationStart!==null?'Остановить показ':'Показать удар'}</button>`
   }else{
-    const msg=stream && !detector?'Отметьте четыре угла игровой поверхности, начиная с левого верхнего.':!balls.find(b=>!b.id)?'Биток не распознан. Укажите его вручную или отрегулируйте освещение.':balls.length<2?'В кадре нужен хотя бы один прицельный шар.':'Траекторию перекрывает другой шар или угол резки слишком велик.'
-    rec.innerHTML=`<div class="no-shot">${icon('target',36)}<h3>${stream && !detector?'Калибровка стола':'Нет прямого удара'}</h3><p>${msg}</p>${selected!==null?'<button class="secondary" id="auto">Подобрать другой шар</button>':''}</div>`
+    const msg=photo && !project?'Отметьте четыре угла игровой поверхности, начиная с левого верхнего.':!balls.length?'Шары не найдены. Проверьте разметку сукна или выберите более чёткое фото.':!balls.find(b=>!b.id)?'Нажмите «Указать биток» и выберите его среди отмеченных шаров.':balls.length<2?'На снимке нужен хотя бы один прицельный шар.':'Траекторию перекрывает другой шар или угол резки слишком велик.'
+    rec.innerHTML=`<div class="no-shot">${icon('target',36)}<h3>${photo && !project?'Разметьте стол':!balls.length?'Шары не найдены':'Нет прямого удара'}</h3><p>${msg}</p>${selected!==null?'<button class="secondary" id="auto">Подобрать другой шар</button>':''}</div>`
   }
-  if(stream && detector)rec.insertAdjacentHTML('beforeend','<button class="text-btn cue-pick" id="pick-cue">'+icon('cursor',15)+'Указать биток</button>')
+  if(photo && project && balls.length)rec.insertAdjacentHTML('beforeend','<button class="text-btn cue-pick" id="pick-cue">'+icon('cursor',15)+'Указать биток</button>')
   calibrateText();draw()
 }
 function tick(now:number){
   if(animationStart!==null){
     progress=Math.min(1,(now-animationStart)/2400)
     if(progress===1){animationStart=null;progress=null;update()}
-  }else if(stream && detector && now-lastScan>450 && video.readyState>=2 && !cuePicking){
-    let next=detector.detect(video)
-    if(manualCue)next=assignCue(next,manualCue)
-    for(const b of next){const prev=balls.find(p=>p.id===b.id);if(prev && distance(prev,b)<5){b.x=prev.x*.5+b.x*.5;b.y=prev.y*.5+b.y*.5}}
-    balls=next;lastScan=now;update()
   }
   draw();raf=0
-  if(stream || animationStart!==null)raf=requestAnimationFrame(tick)
+  if(animationStart!==null)raf=requestAnimationFrame(tick)
 }
 function animate(){if(!raf)raf=requestAnimationFrame(tick)}
 function stopAnimation(){animationStart=null;progress=null}
-function pick(id:number){stopAnimation();selected=id||null;update()}
+function pick(id:number){stopAnimation();cuePicking=false;selected=id||null;update()}
 function play(){
   if(animationStart!==null){stopAnimation();update();return}
   if(!shot)return
+  cuePicking=false
   const saved={time:Date.now(),balls:structuredClone(balls),target:shot.target.id}
   history=[saved,...history].slice(0,30)
   try{localStorage.setItem('cuepilot.shots.v1',JSON.stringify(history))}catch{notify('Удар сохранён на время этой сессии.')}
   animationStart=performance.now();progress=0;update();animate()
 }
 function setPage(page:'analysis'|'history'){
-  if(page==='history' && (stream || connecting))stopCamera()
-  if(page==='history'){stopAnimation();showHistory()}
+  if(page==='history'){cancelPhotoInput();stopAnimation();showHistory()}
   el('analysis').hidden=page!=='analysis';el('history').hidden=page!=='history'
   for(const id of ['analysis','history']){const b=el('nav-'+id);b.classList.toggle('active',id===page);b.setAttribute('aria-current',id===page?'page':'false')}
-  if(page==='analysis'){signature='';update()}
+  if(page==='analysis')update()
 }
 function showHistory(){
   el('history-content').innerHTML=history.length?'<div class="card history-list">'+history.map((record,index)=>{
@@ -141,52 +144,63 @@ function modal(title:string,body:string,symbol:string,actions:Action[]){
   el('dialog-actions').replaceChildren(...actions.map(a=>{const b=document.createElement('button');b.className=a.primary?'primary':'secondary';b.textContent=a.label;b.onclick=()=>{dlg.close();a.run?.()};return b}))
   if(!dlg.open)dlg.showModal()
 }
-function help(){modal('Как пользоваться CuePilot',`<ol><li><strong>Установите камеру над столом.</strong> В кадр должны попасть всё сукно и шесть луз. Закрепите устройство и обеспечьте равномерное освещение.</li><li><strong>Отметьте углы сукна.</strong> Начните с левого верхнего и двигайтесь по часовой стрелке. Длинный борт должен быть горизонтальным.</li><li><strong>Посмотрите траекторию.</strong> Пунктир ведёт биток к точке прицеливания, зелёная линия — прицельный шар к лузе. Нажмите на цветной шар, чтобы выбрать другую цель, или на биток для автовыбора.</li></ol><p class="note">Расчёт рассчитан на пул с шестью лузами и прямые удары без вращения. Сила удара приблизительная. Камера различает шары по цвету, номера служат метками. Видеозапись не сохраняется.</p>`,'help',[{label:'Понятно',primary:true}])}
-function stopCamera(){
-  cameraRequest++;connecting=false
-  stream?.getTracks().forEach(t=>{t.onended=null;t.stop()});stream=null
-  video.pause();video.srcObject=null;detector=undefined;manualCue=undefined;corners=[];cuePicking=false;source='demo'
-  balls=firstLayout();selected=null;stopAnimation();update()
+function help(){modal('Как пользоваться CuePilot',`<ol><li><strong>Снимите стол или выберите фото.</strong> Постарайтесь включить в кадр всё сукно и шесть луз. После снимка можно положить телефон.</li><li><strong>Отметьте четыре угла сукна на фото.</strong> Начните с левого верхнего и двигайтесь по часовой стрелке. После четвёртой отметки появится результат анализа.</li><li><strong>Посмотрите траекторию.</strong> Пунктир ведёт биток к точке прицеливания, зелёная линия — прицельный шар к лузе. Нажмите на цветной шар для выбора другой цели или на биток для автовыбора.</li></ol><p class="note">Расчёт предназначен для прямых ударов в пуле без вращения. Сила удара приблизительная. Шары различаются по цвету. Фото обрабатывается на устройстве, в историю попадают только позиции шаров.</p>`,'help',[{label:'Понятно',primary:true}])}
+
+function clearMarks() {
+  stopAnimation()
+  corners = []
+  project = undefined
+  cuePicking = false
+  selected = null
 }
-async function startCamera(){
-  if(stream){stopCamera();return}
-  if(connecting)return
-  const request=++cameraRequest;connecting=true;update()
-  try{
-    if(!navigator.mediaDevices?.getUserMedia)throw new Error('Камера доступна при открытии приложения по HTTPS или через localhost.')
-    const media=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}},audio:false})
-    if(request!==cameraRequest){media.getTracks().forEach(t=>t.stop());return}
-    stream=media;video.srcObject=media;await video.play()
-    if(request!==cameraRequest)return
-    stream.getVideoTracks()[0].onended=()=>{stopCamera();notify('Видеопоток завершён. Включён деморежим.')}
-    stopAnimation();source='camera';balls=[];selected=null;corners=[];detector=undefined;connecting=false;update();animate()
-    el('board-card').scrollIntoView({block:'nearest',behavior:'smooth'})
-  }catch(error){
-    if(request!==cameraRequest)return
-    stopCamera()
-    const e=error as Error
-    const reason=e.name==='NotAllowedError'?'Браузер не предоставил доступ. Разрешите использование камеры для этого сайта в настройках браузера и повторите попытку.':e.name==='NotFoundError'?'Браузер не нашёл камеру. Подключите её или откройте приложение на телефоне.':e.name==='NotReadableError'?'Камера занята другим приложением. Освободите её и попробуйте снова.':e.message||'Не удалось получить видеопоток.'
-    const p=document.createElement('p');p.textContent=reason
-    modal('Камера недоступна',p.outerHTML,'camera',[{label:'В деморежим'},{label:'Повторить',primary:true,run:()=>void startCamera()}])
+
+const cancelPhotoInput = bindPhotoInputs(nextPhoto => {
+  clearMarks()
+  photo = nextPhoto
+  balls = []
+  source = 'photo'
+  update()
+  el('board-card').scrollIntoView({block:'nearest',behavior:'smooth'})
+}, notify)
+
+function analyzePhoto() {
+  if (!photo) return
+  if (!validCorners(corners)) {
+    corners = []
+    notify('Отметьте четыре разных угла сукна по часовой стрелке, начиная с левого верхнего.')
+    return
   }
-}
-function resetCalibration(){
-  stopAnimation();corners=[];detector=undefined;manualCue=undefined;cuePicking=false;selected=null;balls=[];update()
+  try {
+    const oriented = orientTable(photo, corners)
+    const scale = Math.min(1, 1280 / Math.max(oriented.photo.width, oriented.photo.height))
+    const width = Math.max(1, Math.round(oriented.photo.width * scale))
+    const height = Math.max(1, Math.round(oriented.photo.height * scale))
+    const detector = new Detector(oriented.corners, width, height)
+    const detected = detector.detect(oriented.photo)
+    if (photo !== oriented.photo) notify('Фото повёрнуто вдоль длинного борта.')
+    photo = oriented.photo
+    corners = oriented.corners
+    project = detector.project
+    balls = detected
+  } catch {
+    clearMarks()
+    balls = []
+    notify('Не удалось проанализировать фото. Повторите разметку или выберите другой снимок.')
+  }
 }
 el('board').addEventListener('click',e=>{
   const p=board.pointer(e)
-  if(stream && !detector){
-    const v=board.videoPoint(p);if(!v)return
-    corners.push(v)
-    if(corners.length===4){
-      if(!validCorners(corners)){corners=[];notify('Повторите разметку по часовой стрелке от левого верхнего угла.')}
-      else{detector=new Detector(corners,Math.min(960,video.videoWidth),Math.round(Math.min(960,video.videoWidth)*video.videoHeight/video.videoWidth));lastScan=0}
-    }
-    calibrateText();update();return
+  if (photo && !project) {
+    const point = board.photoPoint(p)
+    if (!point) return
+    corners.push(point)
+    if (corners.length === 4) analyzePhoto()
+    update()
+    return
   }
   const hit=board.hitPoints.find(v=>distance(v.p,p)<Math.max(12,v.r*1.65))
   if(!hit)return
-  if(cuePicking){manualCue={x:hit.ball.x,y:hit.ball.y};balls=assignCue(balls,manualCue);selected=null;cuePicking=false;update();return}
+  if(cuePicking){balls=assignCue(balls,hit.ball);selected=null;cuePicking=false;update();return}
   pick(hit.ball.id)
 })
 el('recommendation').onclick=e=>{
@@ -199,8 +213,25 @@ el('ball-list').onclick=e=>{
   const b=(e.target as HTMLElement).closest<HTMLButtonElement>('[data-ball]')
   if(b)pick(Number(b.dataset.ball))
 }
-el('camera').onclick=()=>void startCamera()
-el('shuffle').onclick=()=>{if(stream){resetCalibration();return}source='demo';balls=randomLayout();selected=null;stopAnimation();update()}
+el('remove-photo').onclick = () => {
+  cancelPhotoInput()
+  clearMarks()
+  photo = undefined
+  source = 'demo'
+  balls = firstLayout()
+  update()
+}
+el('shuffle').onclick = () => {
+  cancelPhotoInput()
+  clearMarks()
+  if (photo) {
+    balls = []
+  } else {
+    source = 'demo'
+    balls = randomLayout()
+  }
+  update()
+}
 el('undo').onclick=()=>{if(cuePicking)cuePicking=false;else corners.pop();calibrateText();draw()}
 el('lines').onchange=e=>{lines=(e.target as HTMLInputElement).checked;draw()}
 el('labels').onchange=e=>{labels=(e.target as HTMLInputElement).checked;draw()}
@@ -221,13 +252,14 @@ el('history-content').onclick=e=>{
   if(b?.id==='to-table'){location.hash='analysis';return}
   if(!b?.dataset.record)return
   const record=history[Number(b.dataset.record)]
+  clearMarks();photo=undefined
   source='saved';balls=structuredClone(record.balls);selected=record.target;location.hash='analysis';setPage('analysis')
 }
 el('help').onclick=help
 const dialog=el<HTMLDialogElement>('dialog')
 el('close-dialog').onclick=()=>dialog.close()
 dialog.onclick=e=>{if(e.target===dialog){const r=dialog.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)dialog.close()}}
-window.addEventListener('pagehide',()=>{if(stream||connecting)stopCamera()})
+window.addEventListener('pagehide',cancelPhotoInput)
 new ResizeObserver(draw).observe(el('stage'))
 setPage(location.hash==='#history'?'history':'analysis')
 document.fonts.ready.then(draw)

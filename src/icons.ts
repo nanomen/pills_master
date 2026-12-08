@@ -2,6 +2,8 @@ const paths:Record<string,string>={
   scan:'<path d="M8 3H5a2 2 0 0 0-2 2v3m13-5h3a2 2 0 0 1 2 2v3M3 16v3a2 2 0 0 0 2 2h3m8 0h3a2 2 0 0 0 2-2v-3"/><circle cx="12" cy="12" r="4"/>',
   history:'<path d="M3 11a9 9 0 1 1 2 7M3 5v6h6m3-4v6l4 2"/>',
   help:'<circle cx="12" cy="12" r="9"/><path d="M9.3 8.7a2.8 2.8 0 0 1 5.4.8c0 2-2.7 2.3-2.7 4.4m0 3h.01"/>',
+  photo:'<rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="1.5"/><path d="m4 18 5-5 3 3 4-6 5 7"/>',
+  stillCamera:'<path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="3.5"/>',
   camera:'<rect x="3" y="6.5" width="13" height="11" rx="2.5"/><path d="m16 10 4.3-2.4a.5.5 0 0 1 .7.5v7.8a.5.5 0 0 1-.7.5L16 14"/>',
   table:'<rect x="2.5" y="5" width="19" height="14" rx="3"/><path d="m5 8 2 2m10 4 2 2"/><circle cx="14.5" cy="9.5" r="1"/>',
   expand:'<path d="M8.5 4H4v4.5M15.5 4H20v4.5M4 15.5V20h4.5m7 0H20v-4.5"/>',

@@ -106,13 +106,13 @@ function drawBall(c:Ctx,b:Ball,p:Point,r:number){
   c.beginPath();c.ellipse(-r*.38,-r*.50,r*.26,r*.12,-.55,0,tau);c.fillStyle='#ffffffb8';c.fill();c.restore()
 }
 export type View={
- balls:Ball[];shot?:Shot;lines:boolean;labels:boolean;progress:number|null;video?:HTMLVideoElement;
+ balls:Ball[];shot?:Shot;lines:boolean;labels:boolean;progress:number|null;photo?:HTMLCanvasElement;
  corners:Point[];project?:((p:Point)=>Point); selected:number|null
 }
 export class Board {
   private ctx:Ctx
   hitPoints:{ball:Ball;p:Point;r:number}[]=[]
-  videoRect={x:0,y:0,w:1,h:1}
+  private photoRect={x:0,y:0,w:1,h:1}
   constructor(public canvas:HTMLCanvasElement){this.ctx=canvas.getContext('2d')!}
   frame(v:View){
     const c=this.ctx,w=this.canvas.clientWidth,h=this.canvas.clientHeight
@@ -120,21 +120,21 @@ export class Board {
     const dpr=Math.min(devicePixelRatio,2.5)
     if(this.canvas.width!==Math.round(w*dpr) || this.canvas.height!==Math.round(h*dpr)){this.canvas.width=Math.round(w*dpr);this.canvas.height=Math.round(h*dpr)}
     c.setTransform(dpr,0,0,dpr,0,0);c.clearRect(0,0,w,h)
-    const camera=v.video && v.progress===null
+    const photo=v.progress===null ? v.photo : undefined
     const s=Math.min(w/1188,h/662),ox=(w-W*s)/2,oy=(h-H*s)/2
     let map=(p:Point)=>({x:ox+p.x*s,y:oy+p.y*s})
-    if(camera && v.video){
-      const vs=Math.min(w/v.video.videoWidth,h/v.video.videoHeight)
-      const vw=v.video.videoWidth*vs,vh=v.video.videoHeight*vs,x=(w-vw)/2,y=(h-vh)/2
-      this.videoRect={x,y,w:vw,h:vh}
-      c.drawImage(v.video,x,y,vw,vh)
-      const fromVideo=(p:Point)=>({x:x+p.x*vw,y:y+p.y*vh})
+    if(photo){
+      const vs=Math.min(w/photo.width,h/photo.height)
+      const vw=photo.width*vs,vh=photo.height*vs,x=(w-vw)/2,y=(h-vh)/2
+      this.photoRect={x,y,w:vw,h:vh}
+      c.drawImage(photo,x,y,vw,vh)
+      const fromPhoto=(p:Point)=>({x:x+p.x*vw,y:y+p.y*vh})
       if(!v.project){
-        const corners=v.corners.map(fromVideo)
+        const corners=v.corners.map(fromPhoto)
         corners.forEach((p,i)=>{if(i)line(c,corners[i-1],p,lime,2,[5,4]);circle(c,p.x,p.y,8,lime);c.font='bold 10px Arial';c.fillStyle='#101410';c.textAlign='center';c.fillText(String(i+1),p.x,p.y+3)})
         this.hitPoints=[];return
       }
-      map=(p:Point)=>fromVideo(v.project!(p))
+      map=(p:Point)=>fromPhoto(v.project!(p))
     }else{
       c.drawImage(tableSurface(),ox-80*s,oy-75*s,1160*s,660*s)
     }
@@ -156,7 +156,7 @@ export class Board {
         c.save();c.translate(dest.x-Math.cos(ang)*r*2.4,dest.y-Math.sin(ang)*r*2.4);c.rotate(ang)
         poly(c,[[0,0],[-10*s,-5.5*s],[-7*s,0],[-10*s,5.5*s]],lime);c.restore()
         if(progress===null){ring(c,ghost,r,'#f8f7d1aa',1.25);ring(c,target,r*1.55,lime,1.3)}
-        if(!camera && progress===null){
+        if(!photo && progress===null){
           c.save();c.translate(cue.x,cue.y);c.rotate(Math.atan2(ghost.y-cue.y,ghost.x-cue.x));c.scale(s,s)
           const length=Math.min(236,Math.max(95,shot.cue.x*.72))
           c.shadowColor='#18241d88';c.shadowBlur=4;c.shadowOffsetY=3
@@ -166,9 +166,9 @@ export class Board {
       }
     }
     for(const ball of v.balls){
-      const p=map(objectPositions.get(ball.id)??ball),r=camera?Math.max(3,distance(p,map({x:ball.x+R,y:ball.y}))):s*R
+      const p=map(objectPositions.get(ball.id)??ball),r=photo?Math.max(3,distance(p,map({x:ball.x+R,y:ball.y}))):s*R
       this.hitPoints.push({ball,p,r})
-      if(!camera){
+      if(!photo){
         if(shot?.target.id===ball.id && progress!==null && progress>.94)c.globalAlpha=Math.max(0,(1-progress)/.06)
         drawBall(c,ball,p,r);c.globalAlpha=1
       }else ring(c,p,r+2,ball.id===shot?.target.id?lime:'#edf6e39c',1.4)
@@ -184,8 +184,8 @@ export class Board {
   pointer(e:PointerEvent|MouseEvent):Point {
     const rect=this.canvas.getBoundingClientRect();return {x:e.clientX-rect.left,y:e.clientY-rect.top}
   }
-  videoPoint(p:Point):Point|undefined {
-    const r=this.videoRect,x=(p.x-r.x)/r.w,y=(p.y-r.y)/r.h
+  photoPoint(p:Point):Point|undefined {
+    const r=this.photoRect,x=(p.x-r.x)/r.w,y=(p.y-r.y)/r.h
     if(x>=0 && y>=0 && x<=1 && y<=1)return {x,y}
   }
 }
